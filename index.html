@@ -353,7 +353,7 @@ function newRound() {
     Object.assign(p, {
       x: SPAWNS[p.id][0], y: SPAWNS[p.id][1], face: "down", moving: false, anim: 0,
       alive: true, deathT: 0, maxBombs: 1, range: 2, speed: 3.6, placed: 0,
-      ai: { path: [], think: 0, react: null, fleeing: false, bombCd: 0 },
+      ai: { path: [], goal: null, think: 0, react: null, fleeing: false, bombCd: 0 },
     });
   }
   roundTime = ROUND_TIME; suddenIdx = 0; suddenClock = 0; lastTick = -1;
@@ -507,12 +507,17 @@ function aiThink(p) {
   const nearCrate = blastTiles(tx, ty, p.range).some(([x, y]) => grid[y][x] === CRATE);
   const nearHuman = D().spare > 0 && players.some(q => q.human && q.alive &&
     Math.abs(Math.round(q.x) - tx) + Math.abs(Math.round(q.y) - ty) <= D().spare);
-  const wantsBomb = !nearHuman && p.ai.bombCd <= 0 && ((nearCrate && Math.random() < D().crate) || (enemyInReach(p, p.range) && Math.random() < D().enemy));
+  const atGoal = p.ai.goal === key(tx, ty);
+  const crateChance = atGoal ? Math.min(1, 0.5 + D().crate) : D().crate; // it came here to blow these crates up
+  const wantsBomb = !nearHuman && p.ai.bombCd <= 0 && ((nearCrate && Math.random() < crateChance) || (enemyInReach(p, p.range) && Math.random() < D().enemy));
   if (wantsBomb && p.placed < p.maxBombs && !bombAt(tx, ty)) {
     const esc = findEscape(p, dangerMap({ x: tx, y: ty, range: p.range, timer: FUSE }));
-    if (esc && esc.length && esc.length / spd(p) < FUSE - 0.5) { placeBomb(p); p.ai.bombCd = D().cooldown * (0.7 + Math.random() * 0.6); p.ai.path = esc; return; }
+    if (esc && esc.length && esc.length / spd(p) < FUSE - 0.5) { placeBomb(p); p.ai.bombCd = D().cooldown * (0.7 + Math.random() * 0.6); p.ai.path = esc; p.ai.goal = null; return; }
   }
   const res = bfs(p, danger, true);
+  if (atGoal) p.ai.goal = null;
+  // keep heading for the current goal while it is still safely reachable, so bots don't dither back and forth
+  if (p.ai.goal !== null && res.prev.has(p.ai.goal) && Math.random() > 0.15) { p.ai.path = pathTo(res, p.ai.goal); return; }
   let best = null, bestScore = -Infinity;
   for (const k of res.order) {
     const x = k % COLS, y = Math.floor(k / COLS), dist = res.dist.get(k);
@@ -528,7 +533,8 @@ function aiThink(p) {
     if (k === res.sk) score -= 1.5;
     if (score > bestScore) { bestScore = score; best = k; }
   }
-  p.ai.path = best !== null ? pathTo(res, best).slice(0, 3) : [];
+  p.ai.goal = best !== null && best !== res.sk ? best : null;
+  p.ai.path = p.ai.goal !== null ? pathTo(res, best) : [];
   if (!p.ai.path.length) p.ai.think = 0.15 + Math.random() * 0.2;
   else if (Math.random() < D().pause) p.ai.think = rnd(D().think);   // hesitate before moving on
 }
@@ -541,11 +547,14 @@ function aiUpdate(p, dt) {
     if (dangerMap()[key(...tileOf(p))] === Infinity) { p.moving = false; return; }
     p.ai.think = 0;                                   // danger interrupts a pause
   }
-  const centered = Math.abs(p.x - Math.round(p.x)) < 0.04 && Math.abs(p.y - Math.round(p.y)) < 0.04;
+  // Steps are clamped to land exactly on tile centres, so "centred" means (almost) exactly there. A looser test
+  // snapped slow bots back onto their tile every frame at high refresh rates (120Hz), so they never moved.
+  const centered = Math.abs(p.x - Math.round(p.x)) < 0.001 && Math.abs(p.y - Math.round(p.y)) < 0.001;
   if (centered) {
     p.x = Math.round(p.x); p.y = Math.round(p.y);
     const next = p.ai.path[0];
-    if (next && next[0] === p.x && next[1] === p.y) p.ai.path.shift();
+    const arrived = !!(next && next[0] === p.x && next[1] === p.y);
+    if (arrived) p.ai.path.shift();
     const step = p.ai.path[0];
     const danger = dangerMap();
     const bad = step && (!walkable(step[0], step[1], [p.x, p.y]) ||
@@ -556,8 +565,9 @@ function aiUpdate(p, dt) {
     if (here && p.ai.react > 0) {                     // hasn't noticed the danger yet
       if (!step || bad) { p.moving = false; return; }
     } else if (here && !p.ai.fleeing) { p.ai.fleeing = true; aiThink(p); }
-    else if (!step || bad || Math.random() < D().replan) aiThink(p);
+    else if (!step || bad || (arrived && Math.random() < D().replan)) aiThink(p);
   }
+  if (!centered && !p.ai.path.length) p.ai.path = [tileOf(p)]; // stopped between tiles: re-centre first
   const step = p.ai.path[0];
   if (!step) { p.moving = false; return; }
   let dir;
