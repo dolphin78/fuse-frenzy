@@ -74,9 +74,31 @@
     height:100dvh; overflow:hidden; justify-content:flex-start; gap:8px;
     padding:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
   body.touch #wrap { width:min(960px, 100%, calc((100dvh - 90px) * 480 / 416)); }
-  @media (orientation:landscape) {
-    body.touch #hud { width:min(960px, calc(100vw - 280px)); }
-    body.touch #wrap { width:min(960px, calc(100vw - 280px), calc((100dvh - 72px) * 480 / 416)); }
+  @media (orientation:landscape) { /* board takes the full height; player cards go in a column on the left above the stick, the timer and pause button top right */
+    body.touch { justify-content:center; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+    body.touch #wrap { width:min(calc(100vw - 2 * (var(--side) + max(8px, env(safe-area-inset-left), env(safe-area-inset-right)))),
+      calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 480 / 416)); }
+    body.touch #game, body.touch #overlay { border-radius:10px; }
+    body.touch #hud { position:fixed; flex-direction:column; gap:6px; width:calc(var(--side) - 16px);
+      left:max(8px, env(safe-area-inset-left)); top:max(8px, env(safe-area-inset-top)); }
+    body.touch #timer { position:fixed; right:max(8px, env(safe-area-inset-right)); top:max(8px, env(safe-area-inset-top)); width:calc(var(--side) - 16px);
+      height:36px; font-size:18px; padding:0 10px; min-width:0; }
+    body.touch .card { flex:none; padding:3px 8px 3px 3px; gap:6px; border-radius:11px; }
+    body.touch .card canvas { width:28px; height:28px; }
+    body.touch .card .name { font-size:13px; }
+    body.touch .card .stats { display:none; }
+    body.touch .card .wins b { width:8px; height:8px; }
+  }
+  body.touch { --side:170px; }
+  @media (orientation:landscape) and (max-aspect-ratio:43/20) { /* shorter phones and tablets: slimmer controls so the board keeps (almost) full height */
+    body.touch { --side:112px; }
+    body.touch #stick { width:96px; height:96px; left:max(10px, calc(env(safe-area-inset-left) + 4px)); }
+    body.touch #stick i { width:44px; height:44px; margin:-22px 0 0 -22px; }
+    body.touch #bombBtn { width:80px; height:80px; right:max(16px, calc(env(safe-area-inset-right) + 8px)); }
+    body.touch #bombBtn canvas { width:48px; height:48px; }
+    body.touch .card { justify-content:center; padding:3px; }
+    body.touch .card .name { display:none; }
+    body.touch .card .wins { margin-left:0; }
   }
   @media (orientation:portrait) { body.touch #wrap { width:min(960px, 100%, calc((100dvh - 250px) * 480 / 416)); } }
   @media (max-width:520px) {
@@ -95,9 +117,10 @@
     body.touch #overlay .sub { font-size:13px; line-height:1.4; }
   }
   body.touch.playing #stick, body.touch.playing #bombBtn, body.touch.playing #pauseBtn { display:block; }
-  #stick { position:fixed; left:0; top:0; width:128px; height:128px; margin:-64px 0 0 -64px; border-radius:50%; pointer-events:none;
+  #stick { position:fixed; width:128px; height:128px; border-radius:50%; pointer-events:none;
+    left:max(28px, calc(env(safe-area-inset-left) + 16px)); bottom:max(24px, calc(env(safe-area-inset-bottom) + 8px));
     background:radial-gradient(circle, rgba(255,255,255,.06) 0 55%, rgba(255,255,255,.14) 56% 100%); border:2px solid rgba(255,255,255,.22);
-    opacity:.45; transition:opacity .15s; z-index:5; }
+    opacity:.7; transition:opacity .15s; z-index:5; }
   #stick.on { opacity:1; transition:none; }
   #stick i { position:absolute; left:50%; top:50%; width:58px; height:58px; margin:-29px 0 0 -29px; border-radius:50%;
     background:radial-gradient(circle at 40% 35%, #fff 0, #cfd4ff 35%, #8f97d8 100%); box-shadow:0 4px 12px rgba(0,0,0,.45); }
@@ -111,7 +134,7 @@
   #pauseBtn { position:fixed; left:50%; margin-left:-22px; bottom:max(64px, calc(env(safe-area-inset-bottom) + 48px)); width:44px; height:44px; padding:0; min-height:0; border-radius:12px; z-index:2;
     background:rgba(14,16,36,.55); color:var(--ink); box-shadow:none; font-size:16px; letter-spacing:1px; }
   #pauseBtn:active { transform:none; }
-  @media (orientation:landscape) { #pauseBtn { left:max(10px, env(safe-area-inset-left)); top:max(10px, env(safe-area-inset-top)); bottom:auto; margin-left:0; } }
+  @media (orientation:landscape) { #pauseBtn { left:auto; right:max(8px, env(safe-area-inset-right)); top:calc(max(8px, env(safe-area-inset-top)) + 44px); bottom:auto; margin-left:0; } }
 </style>
 </head>
 <body>
@@ -215,7 +238,7 @@ const SCHEMES = {
 const anyKey = list => list.some(k => keys.has(k));
 const anyPressed = list => list.some(k => pressed.has(k));
 
-// ---------- touch: floating thumbstick (left half) + bomb (right half) ----------
+// ---------- touch: fixed thumbstick (bottom left, grabbed from anywhere on the left half) + bomb (right half) ----------
 // Touch mode turns on for coarse pointers, on the first touch, or with ?touch for testing.
 let touchMode = false;
 function enableTouch() {
@@ -226,24 +249,18 @@ if (matchMedia("(pointer: coarse)").matches || /[?&]touch\b/.test(location.searc
 const stickEl = document.getElementById("stick"), knobEl = stickEl.firstElementChild;
 const bombBtn = document.getElementById("bombBtn");
 const STICK_R = 46, DEAD = 12;
-const stick = { id: null, ox: 0, oy: 0, dx: 0, dy: 0, dir: null };
+const stick = { id: null, dx: 0, dy: 0, dir: null };
 let bombPointer = null;
-function stickHome() { // resting spot, drawn faintly as a hint
-  const r = bombBtn.getBoundingClientRect();
-  return [Math.max(90, innerWidth * 0.2), r.height ? r.top + r.height / 2 : innerHeight - 100];
-}
 function drawStick() {
-  const [x, y] = stick.id === null ? stickHome() : [stick.ox, stick.oy];
-  stickEl.style.transform = `translate(${x}px, ${y}px)`;
   knobEl.style.transform = `translate(${stick.dx}px, ${stick.dy}px)`;
   stickEl.classList.toggle("on", stick.id !== null);
 }
-function stickMove(x, y) {
-  let dx = x - stick.ox, dy = y - stick.oy, d = Math.hypot(dx, dy);
-  if (d > STICK_R) { // drag the base along, so reversing direction is instant
-    stick.ox = x - dx / d * STICK_R; stick.oy = y - dy / d * STICK_R;
-    dx = x - stick.ox; dy = y - stick.oy; d = STICK_R;
-  }
+function stickMove(x, y) { // direction is measured from the stick's fixed centre
+  const r = stickEl.getBoundingClientRect();
+  let dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+  const d = Math.hypot(dx, dy);
+  const R = r.width * STICK_R / 128; // the stick is smaller on short landscape screens
+  if (d > R) { dx = dx / d * R; dy = dy / d * R; } // knob stays on the base
   stick.dx = dx; stick.dy = dy;
   stick.dir = d < DEAD ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
   drawStick();
@@ -257,7 +274,7 @@ addEventListener("pointerdown", e => {
   if (paused) { togglePause(); return; }
   if (e.clientX < innerWidth / 2) {
     if (stick.id !== null) return;
-    stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; stickMove(e.clientX, e.clientY);
+    stick.id = e.pointerId; stickMove(e.clientX, e.clientY);
   } else {
     bombPointer = e.pointerId; pressed.add("TouchBomb"); bombBtn.classList.add("on");
   }
@@ -271,7 +288,6 @@ addEventListener("pointerup", pointerEnd);
 addEventListener("pointercancel", pointerEnd);
 addEventListener("gesturestart", e => e.preventDefault()); // iOS pinch zoom
 addEventListener("contextmenu", e => { if (touchMode) e.preventDefault(); });
-addEventListener("resize", drawStick);
 function buzz(ms) { if (touchMode && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
 // switching apps or locking the phone pauses the round
 document.addEventListener("visibilitychange", () => {
@@ -933,7 +949,7 @@ function showMenu() {
       <button id="b1">1 player vs 3 CPU</button>
       <button id="b2" class="alt">2 players vs 2 CPU</button>
     </div>
-    <div class="sub touch-only">Drag anywhere on the left to move · tap on the right to drop a bomb</div>
+    <div class="sub touch-only">Use the stick on the left to move · tap on the right to drop a bomb</div>
     <div class="sub keys-only">
       Solo: <kbd>WASD</kbd> or <kbd>Arrows</kbd> to move, <kbd>Space</kbd> to drop a bomb<br>
       2P: P1 <kbd>WASD</kbd> + <kbd>Space</kbd> · P2 <kbd>Arrows</kbd> + <kbd>Enter</kbd> · <kbd>P</kbd> pauses

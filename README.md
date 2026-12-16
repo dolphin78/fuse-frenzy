@@ -8,7 +8,7 @@ An original arena bomb game for the browser: drop bombs, blast crates, grab powe
 - **Solo:** WASD or arrow keys to move, Space to drop a bomb
 - **2 players:** P1 WASD + Space, P2 arrow keys + Enter
 - **P** pauses
-- **Phones and tablets:** drag anywhere on the left half to move (a thumbstick appears under your thumb), tap the right half to drop a bomb. Add it to your home screen to play full-screen and offline (Safari: Share → Add to Home Screen; Chrome: menu → Add to Home screen / Install app).
+- **Phones and tablets:** move with the fixed thumbstick in the bottom-left corner (a touch anywhere on the left half grabs it), tap the right half to drop a bomb. Add it to your home screen to play full-screen and offline (Safari: Share → Add to Home Screen; Chrome: menu → Add to Home screen / Install app).
 - 1 or 2 players against CPU robots, with Easy, Normal, Hard and Expert difficulty
 
 ## Project layout
