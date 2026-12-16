@@ -1,7 +1,9 @@
 """Model the Fuse Frenzy robots and bomb in Blender and render sprite frames.
 
 Run headless:
-  blender -b -P tools/render_robots.py -- <out_dir> [resolution]
+  blender -b -P tools/render_robots.py -- <out_dir> [resolution] [icon]
+
+With "icon", renders only the standing mint robot and the bomb (for the app icon).
 
 Writes <out_dir>/bot{i}_{dir}_{n}.png (n=0 standing, 1..6 walk cycle),
 <out_dir>/bomb.png and <out_dir>/meta.json (frame size + ground anchor).
@@ -14,6 +16,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(argv[0] if argv else "renders")
 RES = int(argv[1]) if len(argv) > 1 else 128
 WALK = 6
+ICON = len(argv) > 2 and argv[2] == "icon"
 os.makedirs(OUT, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -219,9 +222,13 @@ for i, hexcol in enumerate(COLORS):
     body_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = lin(hexcol)
     foot_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = lin(hexcol, 0.6)
     stem_mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = lin(hexcol, 0.8)
+    if ICON and i > 0:
+        break
     for dname, rz in FACING.items():
+        if ICON and dname != "down":
+            continue
         root.rotation_euler = (0, 0, rz)
-        for n in range(WALK + 1):
+        for n in range(1 if ICON else WALK + 1):
             pose(None if n == 0 else (n - 1) / WALK * 2 * math.pi)
             name = f"bot{i}_{dname}_{n}"
             render(os.path.join(OUT, name + ".png"))

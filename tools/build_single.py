@@ -53,7 +53,14 @@ try:
 except Exception as e:  # offline: keep the Google Fonts link, system fonts as fallback
     font_note = f"font not embedded ({e}); kept Google Fonts link"
 
-assert "assets/" not in html, "an asset path is still referenced"
+# 3. drop home-screen (PWA) support: it needs the manifest, icons and sw.js beside the page
+html, n = re.subn(r"<!-- pwa -->.*?<!-- /pwa -->\n", "", html, flags=re.S)
+assert n == 1, "PWA head block not found"
+sw = re.search(r"// home screen / offline support.*?\n}\n", html, flags=re.S)
+assert sw, "service worker block not found"
+html = html.replace(sw.group(0), "")
+
+assert "assets/" not in html and "sw.js" not in html and "icons/" not in html, "an asset path is still referenced"
 dist = ROOT / "dist"
 dist.mkdir(exist_ok=True)
 out_file = dist / "fuse-frenzy.html"

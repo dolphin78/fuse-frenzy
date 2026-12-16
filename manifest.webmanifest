@@ -1,0 +1,17 @@
+{
+  "name": "Fuse Frenzy",
+  "short_name": "Fuse Frenzy",
+  "description": "Arena bomb game: blast crates, grab power-ups, be the last robot standing.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#12142a",
+  "theme_color": "#12142a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
