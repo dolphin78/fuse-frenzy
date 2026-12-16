@@ -1,0 +1,5 @@
+dist/
+tools/.font-cache/
+assets/sheet.png
+assets/sprites.png
+__pycache__/

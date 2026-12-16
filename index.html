@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuse Frenzy</title>
+<meta name="claude:search" content="Fuse Frenzy is an arena bomb game played in the browser with glossy, modern 3D-style art. Four round robots drop timed bombs on a grid, blow up orange crates, collect power-up tokens for more bombs, bigger blasts and speed, and try to be the last one standing. Play solo against three computer robots or two players on one keyboard; getting blown up ends the game, and walls close in when the timer runs out. A grid-based bomb-laying action game in the arena-battle genre.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#12142a; --panel:#1d2142; --panel2:#262b55; --ink:#eef0ff; --dim:#9aa1cf; --accent:#ffb21e; --hot:#ff4f8b; }
+  * { box-sizing:border-box; min-width:0; }
+  html,body { margin:0; height:100%; color:var(--ink); font-family:Fredoka, system-ui, sans-serif; }
+  body { background: radial-gradient(1200px 700px at 50% 30%, #23285a 0%, var(--bg) 70%) fixed, var(--bg);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:12px; }
+  #hud { display:flex; gap:8px; width:min(960px, 100%); align-items:stretch; }
+  .card { flex:1; background:var(--panel); border-radius:14px; padding:6px 10px 6px 6px; display:flex; align-items:center; gap:8px;
+    box-shadow: inset 0 -3px 0 rgba(0,0,0,.25), 0 0 0 2px var(--c, transparent); transition:opacity .3s; }
+  .card.dead { opacity:.35; }
+  .card canvas { width:38px; height:38px; flex:none; }
+  .card .name { font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--c); }
+  .card .stats { font-size:13px; color:var(--dim); white-space:nowrap; display:flex; gap:8px; }
+  .card .stats i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:3px; vertical-align:0; }
+  .card .wins { margin-left:auto; display:flex; gap:3px; }
+  .card .wins b { width:10px; height:10px; border-radius:50%; background:#3a4070; }
+  .card .wins b.on { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+  #timer { background:var(--panel); border-radius:14px; padding:6px 14px; font-size:24px; font-weight:700;
+    display:flex; align-items:center; min-width:92px; justify-content:center; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  #timer.hot { color:var(--hot); }
+  #wrap { position:relative; width:min(960px, 100%, calc((100vh - 150px) * 480 / 416)); aspect-ratio:480/416; }
+  #game { width:100%; height:100%; display:block; border-radius:18px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(14,16,36,.78); backdrop-filter: blur(3px); border-radius:18px; text-align:center; gap:16px; padding:20px; }
+  #overlay.hidden { display:none; }
+  #overlay.soft { background:rgba(14,16,36,.35); backdrop-filter:none; }
+  h1 { margin:0; font-size:clamp(34px,7vw,64px); line-height:1.05; font-weight:700; color:var(--accent);
+    text-shadow:0 5px 0 #b8640a, 0 0 40px rgba(255,178,30,.35); }
+  .big { font-size:clamp(22px,4vw,36px); font-weight:700; }
+  .sub { color:var(--dim); font-size:15px; line-height:1.6; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+  button { font:inherit; font-size:17px; font-weight:600; padding:12px 22px; min-height:44px; border-radius:14px; border:none; cursor:pointer;
+    background:var(--accent); color:#3a1d00; box-shadow:0 5px 0 #b8640a; }
+  button.alt { background:var(--panel2); color:var(--ink); box-shadow:0 5px 0 #11142c; }
+  button:active { transform:translateY(3px); box-shadow:0 2px 0 #b8640a; }
+  button:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+  kbd { background:var(--panel2); border-radius:6px; padding:1px 7px; color:var(--ink); font-family:inherit; }
+  .bots { display:flex; gap:6px; }
+  .bots canvas { width:56px; height:56px; }
+  .seg { display:flex; background:var(--panel); border-radius:14px; padding:4px; gap:4px; }
+  .seg button { background:transparent; color:var(--dim); box-shadow:none; padding:8px 18px; min-height:40px; font-size:15px; }
+  .seg button.on { background:var(--panel2); color:var(--ink); box-shadow:inset 0 -2px 0 rgba(0,0,0,.3); }
+  .seg button:active { transform:none; }
+  #credits { font-size:13px; color:var(--dim); text-align:center; }
+  @media (max-width:700px) { .card .stats { display:none; } #timer { font-size:18px; min-width:64px; } }
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="wrap">
+  <canvas id="game" width="1440" height="1248"></canvas>
+  <div id="overlay"></div>
+</div>
+<div id="credits">Original art made for this game: robots, bomb and explosions modeled and rendered in Blender, arena and items generated with ChatGPT.</div>
+
+<script>
+{
+"use strict";
+// ---------- constants ----------
+const COLS = 15, ROWS = 13, T = 32, S = 3;           // logical tile 32, rendered at 3x
+const FUSE = 2.4, FLAME_TIME = 0.55, EX_TIME = 0.8, ROUND_TIME = 120, WINS_NEEDED = 3;
+const EMPTY = 0, WALL = 1, CRATE = 2;
+const DIRS = { up:{dx:0,dy:-1}, down:{dx:0,dy:1}, left:{dx:-1,dy:0}, right:{dx:1,dy:0} };
+const CHARS = [
+  { name:"Mint", color:"#2fd6a0" },
+  { name:"Sky",  color:"#46b4f5" },
+  { name:"Rose", color:"#ff4f9a" },
+  { name:"Gold", color:"#ffc21e" },
+];
+// CPU difficulty: reaction delay before noticing danger, pauses to "think", how
+// often they bomb and chase, bomb cooldown, and movement speed relative to yours.
+const DIFFICULTY = {
+  // spare: won't drop any bomb within this many tiles of a human; preview: red blast warnings
+  easy:   { react: [0.5, 0.9],  think: [0.35, 0.7],  pause: 0.55, crate: 0.18, enemy: 0,    cooldown: 3.5, chase: -0.4, wander: 3.5, items: 4, replan: 0.1,  speed: 0.75, spare: 2, preview: true },
+  normal: { react: [0.35, 0.7], think: [0.25, 0.55], pause: 0.45, crate: 0.22, enemy: 0.18, cooldown: 2.4, chase: 0.25, wander: 3.2, items: 5, replan: 0.12, speed: 0.82, spare: 0, preview: true },
+  hard:   { react: [0.12, 0.3], think: [0.08, 0.22], pause: 0.25, crate: 0.4,  enemy: 0.4,  cooldown: 1.0, chase: 0.55, wander: 2.0, items: 7, replan: 0.2,  speed: 0.92, spare: 0, preview: false },
+  expert: { react: [0, 0],      think: [0, 0],       pause: 0,    crate: 0.55, enemy: 0.7,  cooldown: 0,   chase: 0.9,  wander: 1.2, items: 9, replan: 0.25, speed: 1,    spare: 0, preview: false },
+};
+let difficulty = "easy";
+try { const d = localStorage.getItem("ff-difficulty"); if (DIFFICULTY[d]) difficulty = d; } catch (e) {}
+const D = () => DIFFICULTY[difficulty];
+const rnd = ([a, b]) => a + Math.random() * (b - a);
+const spd = p => p.human ? p.speed : p.speed * D().speed;
+const POWER_COLORS = { bomb:"#9b6bff", fire:"#ff6a2b", speed:"#20c9b5" };
+const SPAWNS = [[1,1],[13,11],[13,1],[1,11]];
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingQuality = "high";
+const sheet = new Image();
+let ATLAS = null;
+
+// ---------- sprite helpers ----------
+function spr(c, name, x, y, w = T, h = T) {
+  const f = ATLAS.frames[name];
+  c.drawImage(sheet, f[0], f[1], f[2], f[3], x, y, w, h);
+}
+function ellipse(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
+
+// ---------- audio ----------
+let actx = null;
+function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {} } return actx; }
+function tone(freq, dur, type="square", vol=0.06, slide=0) {
+  const a = audio(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, a.currentTime);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), a.currentTime + dur);
+  g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
+  o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + dur);
+}
+function boom() {
+  const a = audio(); if (!a) return;
+  const len = a.sampleRate * 0.45, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  f.type = "lowpass"; f.frequency.value = 900; g.gain.value = 0.35;
+  s.buffer = buf; s.connect(f).connect(g).connect(a.destination); s.start();
+}
+const sfx = {
+  place: () => tone(220, 0.08, "triangle", 0.08, -60),
+  pickup: () => { tone(660, 0.07, "triangle", 0.07); setTimeout(() => tone(990, 0.1, "triangle", 0.07), 70); },
+  die: () => tone(420, 0.5, "sawtooth", 0.05, -360),
+  tick: () => tone(880, 0.05, "triangle", 0.06),
+  go: () => tone(1320, 0.18, "triangle", 0.07),
+  thud: () => tone(90, 0.15, "triangle", 0.12, -40),
+};
+
+// ---------- input ----------
+const keys = new Set(), pressed = new Set();
+addEventListener("keydown", e => {
+  if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code)) e.preventDefault();
+  if (!keys.has(e.code)) pressed.add(e.code);
+  keys.add(e.code);
+  if (e.code === "Escape" || e.code === "KeyP") togglePause();
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+const SCHEMES = {
+  wasd:   { up:["KeyW"], down:["KeyS"], left:["KeyA"], right:["KeyD"], bomb:["Space"] },
+  arrows: { up:["ArrowUp"], down:["ArrowDown"], left:["ArrowLeft"], right:["ArrowRight"], bomb:["Enter","NumpadEnter","ShiftRight"] },
+  both:   { up:["KeyW","ArrowUp"], down:["KeyS","ArrowDown"], left:["KeyA","ArrowLeft"], right:["KeyD","ArrowRight"], bomb:["Space","Enter","NumpadEnter"] },
+};
+const anyKey = list => list.some(k => keys.has(k));
+const anyPressed = list => list.some(k => pressed.has(k));
+
+// ---------- game state ----------
+let grid, hidden, items, bombs, flames, breaking, players, particles, explosions = [];
+let state = "menu", stateTimer = 0, roundTime = 0, humans = 1, roundNo = 0, paused = false;
+let suddenOrder = [], suddenIdx = 0, suddenClock = 0, shake = 0, lastTick = -1, bgDirty = true;
+
+const inside = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+const key = (x, y) => y * COLS + x;
+const bombAt = (x, y) => bombs.find(b => b.x === x && b.y === y);
+const isBorder = (x, y) => x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1;
+
+function buildMap() {
+  grid = []; hidden = []; items = new Map(); bgDirty = true;
+  for (let y = 0; y < ROWS; y++) {
+    grid.push([]); hidden.push([]);
+    for (let x = 0; x < COLS; x++) {
+      let t = EMPTY;
+      if (isBorder(x, y) || (x % 2 === 0 && y % 2 === 0)) t = WALL;
+      else if (Math.random() < 0.72) t = CRATE;
+      grid[y].push(t); hidden[y].push(null);
+    }
+  }
+  for (const [sx, sy] of SPAWNS) {
+    for (const [ox, oy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
+      const x = sx + ox, y = sy + oy;
+      if (inside(x, y) && grid[y][x] === CRATE) grid[y][x] = EMPTY;
+    }
+  }
+  const pool = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (grid[y][x] === CRATE) pool.push([x, y]);
+  pool.sort(() => Math.random() - 0.5);
+  const counts = { bomb: 10, fire: 10, speed: 6 };
+  let i = 0;
+  for (const [type, n] of Object.entries(counts)) for (let k = 0; k < n && i < pool.length; k++, i++) hidden[pool[i][1]][pool[i][0]] = type;
+  suddenOrder = [];
+  let l = 1, t = 1, r = COLS - 2, b = ROWS - 2;
+  while (l <= r && t <= b) {
+    for (let x = l; x <= r; x++) suddenOrder.push([x, t]);
+    for (let y = t + 1; y <= b; y++) suddenOrder.push([r, y]);
+    if (t < b) for (let x = r - 1; x >= l; x--) suddenOrder.push([x, b]);
+    if (l < r) for (let y = b - 1; y > t; y--) suddenOrder.push([l, y]);
+    l++; t++; r--; b--;
+  }
+  suddenOrder = suddenOrder.filter(([x, y]) => grid[y][x] !== WALL);
+}
+
+function newMatch(nHumans) {
+  humans = nHumans; roundNo = 0;
+  players = CHARS.map((c, i) => ({ id: i, wins: 0, human: i < humans }));
+  newRound();
+}
+
+function newRound() {
+  roundNo++;
+  buildMap();
+  bombs = []; flames = []; breaking = []; particles = []; explosions = [];
+  for (const p of players) {
+    Object.assign(p, {
+      x: SPAWNS[p.id][0], y: SPAWNS[p.id][1], face: "down", moving: false, anim: 0,
+      alive: true, deathT: 0, maxBombs: 1, range: 2, speed: 3.6, placed: 0,
+      ai: { path: [], think: 0, react: null, fleeing: false, bombCd: 0 },
+    });
+  }
+  roundTime = ROUND_TIME; suddenIdx = 0; suddenClock = 0; lastTick = -1;
+  state = "countdown"; stateTimer = 3;
+  showOverlay(null);
+}
+
+// ---------- movement ----------
+function solidFor(p, tx, ty) {
+  if (!inside(tx, ty) || grid[ty][tx] !== EMPTY) return true;
+  const b = bombAt(tx, ty);
+  return !!(b && !b.passers.has(p));
+}
+
+function move(p, dir, dist) {
+  const a = dir.dx !== 0 ? "x" : "y", o = a === "x" ? "y" : "x", s = dir.dx || dir.dy;
+  const solid = (pa, po) => a === "x" ? solidFor(p, pa, po) : solidFor(p, po, pa);
+  let ca = Math.round(p[a]), co = Math.round(p[o]);
+  const off = p[o] - co;
+  if (Math.abs(off) > 0.001) {
+    let lane = co;
+    const so = Math.sign(off);
+    if (solid(ca + s, co) && !solid(ca + s, co + so) && !solid(ca, co + so)) lane = co + so;
+    const d = lane - p[o], st = Math.min(Math.abs(d), dist);
+    p[o] += Math.sign(d) * st; dist -= st;
+    if (Math.abs(lane - p[o]) > 0.001) return;
+    p[o] = lane;
+  }
+  ca = Math.round(p[a]); co = Math.round(p[o]);
+  let na = p[a] + s * dist;
+  if (solid(ca + s, co)) na = s > 0 ? Math.min(na, Math.max(p[a], ca)) : Math.max(na, Math.min(p[a], ca));
+  p[a] = na;
+}
+
+function tileOf(p) { return [Math.round(p.x), Math.round(p.y)]; }
+
+function placeBomb(p) {
+  const [tx, ty] = tileOf(p);
+  if (p.placed >= p.maxBombs || bombAt(tx, ty) || grid[ty][tx] !== EMPTY) return false;
+  const b = { x: tx, y: ty, timer: FUSE, range: p.range, owner: p, passers: new Set(), born: clock };
+  for (const q of players) if (q.alive && Math.abs(q.x - tx) < 0.95 && Math.abs(q.y - ty) < 0.95) b.passers.add(q);
+  bombs.push(b); p.placed++; sfx.place();
+  return true;
+}
+
+// ---------- explosions ----------
+function blastTiles(bx, by, range) {
+  const out = [[bx, by, "c"]];
+  for (const [name, d] of Object.entries(DIRS)) {
+    for (let i = 1; i <= range; i++) {
+      const x = bx + d.dx * i, y = by + d.dy * i;
+      if (!inside(x, y) || grid[y][x] === WALL) break;
+      out.push([x, y, name, i === range]);
+      if (grid[y][x] === CRATE || bombAt(x, y)) break;
+    }
+  }
+  return out;
+}
+
+function explode(b) {
+  bombs.splice(bombs.indexOf(b), 1);
+  b.owner.placed--;
+  boom(); shake = Math.min(8, shake + 4);
+  const tiles = blastTiles(b.x, b.y, b.range);
+  // visual: one continuous beam per direction, as long as the blast travelled
+  const reach = {};
+  for (const [, , dir] of tiles) if (dir !== "c") reach[dir] = (reach[dir] || 0) + 1;
+  explosions.push({ x: b.x, y: b.y, t: EX_TIME, arms: Object.entries(reach) });
+  for (const [x, y, dir, last] of tiles) {
+    if (grid[y][x] === CRATE) {
+      grid[y][x] = EMPTY;
+      breaking.push({ x, y, t: 0.45 });
+      for (let i = 0; i < 8; i++) particles.push({ kind:"chip", x: x * T + 16, y: y * T + 16, vx: (Math.random() - .5) * 160, vy: -Math.random() * 160, t: .7, r: Math.random() * 6, c: i % 2 ? "#ff8a1e" : "#c65a12" });
+      continue;
+    }
+    flames.push({ x, y, t: FLAME_TIME });
+    items.delete(key(x, y));
+    const other = bombAt(x, y);
+    if (other) other.timer = Math.min(other.timer, 0.06);
+  }
+  particles.push({ kind:"ring", x: b.x * T + 16, y: b.y * T + 16, t: .4, max: .4 });
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 120;
+    particles.push({ kind:"spark", x: b.x * T + 16, y: b.y * T + 16, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: .45 });
+  }
+}
+
+// ---------- AI ----------
+function dangerMap(extra) {
+  const d = new Float32Array(COLS * ROWS).fill(Infinity);
+  for (const f of flames) d[key(f.x, f.y)] = 0;
+  const list = bombs.map(b => ({ x: b.x, y: b.y, range: b.range, timer: b.timer }));
+  if (extra) list.push(extra);
+  for (let pass = 0; pass < 4; pass++) {
+    for (const b of list) for (const [x, y] of blastTiles(b.x, b.y, b.range)) {
+      const o = list.find(q => q.x === x && q.y === y);
+      if (o && o.timer > b.timer) o.timer = b.timer;
+    }
+  }
+  for (const b of list) for (const [x, y] of blastTiles(b.x, b.y, b.range)) d[key(x, y)] = Math.min(d[key(x, y)], b.timer);
+  return d;
+}
+
+function walkable(x, y, start) {
+  if (!inside(x, y) || grid[y][x] !== EMPTY) return false;
+  return !bombAt(x, y) || (x === start[0] && y === start[1]);
+}
+
+function bfs(p, danger, safeOnly) {
+  const start = tileOf(p), sk = key(...start);
+  const prev = new Map([[sk, -1]]), dist = new Map([[sk, 0]]), order = [sk], q = [start];
+  while (q.length) {
+    const [x, y] = q.shift(), dk = dist.get(key(x, y));
+    for (const d of Object.values(DIRS)) {
+      const nx = x + d.dx, ny = y + d.dy, nk = key(nx, ny);
+      if (prev.has(nk) || !walkable(nx, ny, start)) continue;
+      const arrive = (dk + 1) / spd(p);
+      const dz = danger[nk];
+      if (safeOnly ? dz !== Infinity : (dz !== Infinity && dz < arrive + 0.35)) continue;
+      prev.set(nk, key(x, y)); dist.set(nk, dk + 1); order.push(nk); q.push([nx, ny]);
+    }
+  }
+  return { prev, dist, order, sk };
+}
+
+function pathTo(res, target) {
+  const path = [];
+  let k = target;
+  while (k !== res.sk && k !== undefined && k !== -1) { path.unshift([k % COLS, Math.floor(k / COLS)]); k = res.prev.get(k); }
+  return path;
+}
+
+function findEscape(p, danger) {
+  const res = bfs(p, danger, false);
+  for (const k of res.order) if (danger[k] === Infinity) return pathTo(res, k);
+  return null;
+}
+
+function enemyInReach(p, range) {
+  const [tx, ty] = tileOf(p);
+  const tiles = blastTiles(tx, ty, range);
+  return players.some(q => q !== p && q.alive && tiles.some(([x, y]) => {
+    const [qx, qy] = tileOf(q); return qx === x && qy === y;
+  }));
+}
+
+function aiThink(p) {
+  const [tx, ty] = tileOf(p);
+  const danger = dangerMap();
+  if (danger[key(tx, ty)] !== Infinity) { p.ai.path = findEscape(p, danger) || []; return; }
+  const nearCrate = blastTiles(tx, ty, p.range).some(([x, y]) => grid[y][x] === CRATE);
+  const nearHuman = D().spare > 0 && players.some(q => q.human && q.alive &&
+    Math.abs(Math.round(q.x) - tx) + Math.abs(Math.round(q.y) - ty) <= D().spare);
+  const wantsBomb = !nearHuman && p.ai.bombCd <= 0 && ((nearCrate && Math.random() < D().crate) || (enemyInReach(p, p.range) && Math.random() < D().enemy));
+  if (wantsBomb && p.placed < p.maxBombs && !bombAt(tx, ty)) {
+    const esc = findEscape(p, dangerMap({ x: tx, y: ty, range: p.range, timer: FUSE }));
+    if (esc && esc.length && esc.length / spd(p) < FUSE - 0.5) { placeBomb(p); p.ai.bombCd = D().cooldown * (0.7 + Math.random() * 0.6); p.ai.path = esc; return; }
+  }
+  const res = bfs(p, danger, true);
+  let best = null, bestScore = -Infinity;
+  for (const k of res.order) {
+    const x = k % COLS, y = Math.floor(k / COLS), dist = res.dist.get(k);
+    let score = -dist * 0.6 + Math.random() * D().wander;
+    if (items.has(k)) score += D().items;
+    let crates = 0;
+    for (const d of Object.values(DIRS)) { const nx = x + d.dx, ny = y + d.dy; if (inside(nx, ny) && grid[ny][nx] === CRATE) crates++; }
+    score += crates * 2.2;
+    for (const q of players) if (q !== p && q.alive) {
+      const md = Math.abs(Math.round(q.x) - x) + Math.abs(Math.round(q.y) - y);
+      score += Math.max(0, 5 - md) * D().chase;
+    }
+    if (k === res.sk) score -= 1.5;
+    if (score > bestScore) { bestScore = score; best = k; }
+  }
+  p.ai.path = best !== null ? pathTo(res, best).slice(0, 3) : [];
+  if (!p.ai.path.length) p.ai.think = 0.15 + Math.random() * 0.2;
+  else if (Math.random() < D().pause) p.ai.think = rnd(D().think);   // hesitate before moving on
+}
+
+function aiUpdate(p, dt) {
+  p.ai.bombCd -= dt;
+  if (p.ai.react > 0) p.ai.react -= dt;
+  if (p.ai.think > 0) {
+    p.ai.think -= dt;
+    if (dangerMap()[key(...tileOf(p))] === Infinity) { p.moving = false; return; }
+    p.ai.think = 0;                                   // danger interrupts a pause
+  }
+  const centered = Math.abs(p.x - Math.round(p.x)) < 0.04 && Math.abs(p.y - Math.round(p.y)) < 0.04;
+  if (centered) {
+    p.x = Math.round(p.x); p.y = Math.round(p.y);
+    const next = p.ai.path[0];
+    if (next && next[0] === p.x && next[1] === p.y) p.ai.path.shift();
+    const step = p.ai.path[0];
+    const danger = dangerMap();
+    const bad = step && (!walkable(step[0], step[1], [p.x, p.y]) ||
+      (danger[key(step[0], step[1])] < 0.6 && danger[key(p.x, p.y)] === Infinity));
+    const here = danger[key(p.x, p.y)] !== Infinity;
+    if (here) { if (p.ai.react === null) p.ai.react = rnd(D().react); }
+    else { p.ai.react = null; p.ai.fleeing = false; }
+    if (here && p.ai.react > 0) {                     // hasn't noticed the danger yet
+      if (!step || bad) { p.moving = false; return; }
+    } else if (here && !p.ai.fleeing) { p.ai.fleeing = true; aiThink(p); }
+    else if (!step || bad || Math.random() < D().replan) aiThink(p);
+  }
+  const step = p.ai.path[0];
+  if (!step) { p.moving = false; return; }
+  let dir;
+  if (Math.abs(step[0] - p.x) > 0.001) dir = step[0] > p.x ? "right" : "left";
+  else dir = step[1] > p.y ? "down" : "up";
+  const remaining = Math.abs(step[0] - p.x) + Math.abs(step[1] - p.y);
+  const bx = p.x, by = p.y;
+  move(p, DIRS[dir], Math.min(remaining, spd(p) * dt));
+  p.face = dir; p.moving = true;
+  if (bx === p.x && by === p.y) { p.ai.path = []; p.ai.think = 0.1; }
+}
+
+// ---------- update ----------
+function update(dt) {
+  for (const pt of particles) {
+    pt.t -= dt;
+    if (pt.kind !== "ring") { pt.x += pt.vx * dt; pt.y += pt.vy * dt; }
+    if (pt.kind === "chip") { pt.vy += 420 * dt; pt.r += dt * 8; }
+    if (pt.kind === "spark") { pt.vx *= 0.92; pt.vy *= 0.92; }
+  }
+  particles = particles.filter(pt => pt.t > 0);
+  shake = Math.max(0, shake - dt * 30);
+
+  if (state === "countdown") {
+    stateTimer -= dt;
+    const n = Math.ceil(stateTimer);
+    if (n !== lastTick) { lastTick = n; n > 0 ? sfx.tick() : sfx.go(); }
+    if (stateTimer <= 0) state = "play";
+    return;
+  }
+  if (state === "roundEnd") {
+    stateTimer -= dt;
+    tickWorld(dt);
+    if (stateTimer <= 0) {
+      const champ = players.find(p => p.wins >= WINS_NEEDED);
+      if (champ) { state = "matchEnd"; showMatchEnd(champ); }
+      else newRound();
+    }
+    return;
+  }
+  if (state === "gameOver") {
+    stateTimer -= dt;
+    tickWorld(dt);
+    if (stateTimer <= 0) { state = "matchEnd"; showGameOver(); }
+    return;
+  }
+  if (state !== "play") return;
+
+  roundTime -= dt;
+  if (roundTime <= 0) {
+    suddenClock -= dt;
+    while (suddenClock <= 0 && suddenIdx < suddenOrder.length) {
+      suddenClock += 0.16;
+      const [x, y] = suddenOrder[suddenIdx++];
+      grid[y][x] = WALL; items.delete(key(x, y)); bgDirty = true;
+      const b = bombAt(x, y); if (b) { bombs.splice(bombs.indexOf(b), 1); b.owner.placed--; }
+      for (const p of players) if (p.alive) { const [px, py] = tileOf(p); if (px === x && py === y) kill(p); }
+      sfx.thud(); shake = Math.min(6, shake + 2);
+    }
+  }
+
+  for (const p of players) {
+    if (!p.alive) continue;
+    if (p.human) {
+      const sc = SCHEMES[humans === 1 ? "both" : (p.id === 0 ? "wasd" : "arrows")];
+      let dir = null;
+      for (const name of ["up", "down", "left", "right"]) if (anyKey(sc[name])) dir = dir || name;
+      if (dir) { move(p, DIRS[dir], p.speed * dt); p.face = dir; p.moving = true; } else p.moving = false;
+      if (anyPressed(sc.bomb)) placeBomb(p);
+    } else aiUpdate(p, dt);
+    if (p.moving) p.anim += dt; else p.anim = 0;
+    const [tx, ty] = tileOf(p), it = items.get(key(tx, ty));
+    if (it) {
+      items.delete(key(tx, ty)); sfx.pickup();
+      particles.push({ kind:"ring", x: tx * T + 16, y: ty * T + 16, t: .3, max: .3, c: POWER_COLORS[it] });
+      if (it === "bomb") p.maxBombs = Math.min(8, p.maxBombs + 1);
+      if (it === "fire") p.range = Math.min(10, p.range + 1);
+      if (it === "speed") p.speed = Math.min(6.2, p.speed + 0.55);
+    }
+  }
+  tickWorld(dt);
+
+  const alive = players.filter(p => p.alive);
+  if (!players.some(p => p.human && p.alive)) { state = "gameOver"; stateTimer = 1.3; return; }
+  if (alive.length <= 1) {
+    state = "roundEnd"; stateTimer = 2.8;
+    const w = alive[0];
+    if (w) w.wins++;
+    showRoundEnd(w);
+  }
+}
+
+function tickWorld(dt) {
+  for (const b of bombs) {
+    for (const q of [...b.passers]) if (!q.alive || Math.abs(q.x - b.x) >= 0.95 || Math.abs(q.y - b.y) >= 0.95) b.passers.delete(q);
+  }
+  for (const b of [...bombs]) { b.timer -= dt; if (b.timer <= 0 && bombs.includes(b)) explode(b); }
+  for (const f of flames) f.t -= dt;
+  flames = flames.filter(f => f.t > 0);
+  for (const e of explosions) e.t -= dt;
+  explosions = explosions.filter(e => e.t > 0);
+  for (const c of breaking) {
+    c.t -= dt;
+    if (c.t <= 0 && hidden[c.y][c.x]) { items.set(key(c.x, c.y), hidden[c.y][c.x]); hidden[c.y][c.x] = null; }
+  }
+  breaking = breaking.filter(c => c.t > 0);
+  for (const p of players) {
+    if (!p.alive) { p.deathT += dt; continue; }
+    const [tx, ty] = tileOf(p);
+    if (flames.some(f => f.x === tx && f.y === ty && f.t > 0.08)) kill(p);
+  }
+}
+
+function kill(p) {
+  if (!p.alive) return;
+  p.alive = false; p.deathT = 0; sfx.die();
+  for (let i = 0; i < 14; i++) particles.push({ kind:"chip", x: p.x * T + 16, y: p.y * T + 10, vx: (Math.random() - .5) * 220, vy: -Math.random() * 220, t: .9, r: 0, c: CHARS[p.id].color });
+}
+
+// ---------- render ----------
+const bg = document.createElement("canvas");
+bg.width = 480 * S; bg.height = 416 * S;
+function renderBackground() {
+  const b = bg.getContext("2d");
+  b.setTransform(S, 0, 0, S, 0, 0);
+  b.imageSmoothingQuality = "high";
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) spr(b, "floor", x * T, y * T);
+  // soft drop shadows from walls onto the floor
+  b.fillStyle = "rgba(4,6,20,.38)";
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (grid[y][x] === WALL) {
+    b.beginPath(); b.roundRect(x * T + 4, y * T + 7, T - 2, T - 2, 7); b.fill();
+  }
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (grid[y][x] === WALL)
+    spr(b, isBorder(x, y) ? "border" : "wall", x * T, y * T);
+  // vignette
+  const g = b.createRadialGradient(240, 208, 120, 240, 208, 330);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,20,.35)");
+  b.fillStyle = g; b.fillRect(0, 0, 480, 416);
+  bgDirty = false;
+}
+
+// Robots are Blender renders: frame 0 standing, 1..walk a walk cycle, one set per
+// facing. BOT_SCALE converts render pixels to game units (1 tile = 1.3 render units wide).
+function botScale() { return (T * 1.25) / (ATLAS.bot.res / 1.3); }
+function drawBotFrame(c, name, gx, gy, k = 1) {
+  const B = ATLAS.bot, s = botScale() * k;
+  spr(c, name, gx - B.anchor[0] * s, gy - B.anchor[1] * s, B.w * s, B.h * s);
+}
+function drawBot(c, p, x, y, t) {
+  const B = ATLAS.bot;
+  const n = p.moving ? 1 + Math.floor(p.anim * 2.6 * p.speed) % B.walk : 0;
+  const feet = y + 11;
+  c.fillStyle = "rgba(4,6,20,.4)";
+  c.beginPath(); c.ellipse(x, feet, 10, 3.4, 0, 0, Math.PI * 2); c.fill();
+  const breathe = p.moving ? 1 : 1 + Math.sin(t * 3 + p.id) * 0.012;
+  drawBotFrame(c, `bot${p.id}_${p.face}_${n}`, x, feet, breathe);
+}
+
+// Explosions: Blender-rendered cross sliced into tiles (see tools/render_explosion.py).
+// Center tile, then the middle tile repeated along each arm, then the end tile at the
+// tip. Right/up slices are stored; left/down are mirrored. Tiles are drawn edge to
+// edge at native resolution, so there are no seams.
+const ARM = { right: [1, 0, "h", false, false], left: [-1, 0, "h", true, false],
+              up: [0, -1, "v", false, false], down: [0, 1, "v", false, true] };
+
+function exTile(name, tx, ty, flipX, flipY) {
+  const px = tx * T, py = ty * T;
+  if (!flipX && !flipY) { spr(ctx, name, px, py, T, T); return; }
+  ctx.save();
+  ctx.translate(px + (flipX ? T : 0), py + (flipY ? T : 0));
+  ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+  spr(ctx, name, 0, 0, T, T);
+  ctx.restore();
+}
+
+function renderExplosions() {
+  const N = ATLAS.explosion.frames;
+  for (const e of explosions) {
+    const age = EX_TIME - e.t;
+    const k = Math.min(N - 1, Math.floor(age / EX_TIME * N));
+    const shoot = Math.min(1, age / 0.07);              // arms reach full length fast
+    // a soft light cast on the floor while the fire is hot
+    const hot = Math.max(0, 1 - age / 0.45);
+    if (hot > 0) {
+      const cx = e.x * T + 16, cy = e.y * T + 16, r = 26 + 18 * hot;
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+      g.addColorStop(0, `rgba(255,170,60,${0.45 * hot})`); g.addColorStop(1, "rgba(255,120,30,0)");
+      ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    for (const [dir, len] of e.arms) {
+      const [dx, dy, axis, fx, fy] = ARM[dir];
+      const vis = Math.max(1, Math.ceil(len * shoot));
+      for (let i = 1; i <= vis; i++)
+        exTile(`ex_${axis}${i === vis ? "e" : "m"}_${k}`, e.x + dx * i, e.y + dy * i, fx, fy);
+    }
+    exTile(`ex_c_${k}`, e.x, e.y, false, false);
+  }
+}
+
+let clock = 0;
+function render() {
+  if (bgDirty) renderBackground();
+  ctx.setTransform(S, 0, 0, S, 0, 0);
+  ctx.clearRect(0, 0, 480, 416);
+  if (shake > 0) ctx.translate(Math.round((Math.random() - .5) * shake * S) / S, Math.round((Math.random() - .5) * shake * S) / S);
+  ctx.drawImage(bg, 0, 0, 480, 416);
+
+  // crates (with shadows), breaking crates, items
+  ctx.fillStyle = "rgba(4,6,20,.35)";
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (grid[y][x] === CRATE) {
+    ctx.beginPath(); ctx.roundRect(x * T + 4, y * T + 6, T - 4, T - 4, 6); ctx.fill();
+  }
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) if (grid[y][x] === CRATE) spr(ctx, "crate", x * T + 1, y * T + 1, T - 2, T - 2);
+  for (const c of breaking) {
+    const k = c.t / 0.45, s = (T - 2) * (1 + (1 - k) * 0.35);
+    ctx.globalAlpha = k;
+    spr(ctx, "crate", c.x * T + 16 - s / 2, c.y * T + 16 - s / 2, s, s);
+    ctx.globalAlpha = 1;
+  }
+  for (const [k, type] of items) {
+    const x = (k % COLS) * T + 16, y = Math.floor(k / COLS) * T + 16, bob = Math.sin(clock * 4 + k) * 1.6;
+    ctx.fillStyle = "rgba(4,6,20,.35)"; ellipse(x, y + 12, 8 - bob * 0.5, 2.6);
+    const g = ctx.createRadialGradient(x, y + bob, 2, x, y + bob, 17);
+    g.addColorStop(0, POWER_COLORS[type] + "88"); g.addColorStop(1, POWER_COLORS[type] + "00");
+    ctx.fillStyle = g; ellipse(x, y + bob - 1, 17, 17);
+    spr(ctx, "pw_" + type, x - 13, y - 14 + bob, 26, 26);
+  }
+
+  // blast warnings (easier levels): tiles each ticking bomb will hit, pulsing faster near the end
+  if (D().preview && state === "play") {
+    const warn = new Map();
+    for (const b of bombs) {
+      const u = 1 - b.timer / FUSE;
+      for (const [x, y] of blastTiles(b.x, b.y, b.range)) warn.set(key(x, y), Math.max(warn.get(key(x, y)) || 0, u));
+    }
+    for (const [k, u] of warn) {
+      const a = 0.1 + 0.22 * u + 0.1 * u * Math.sin(clock * (6 + u * 16));
+      ctx.fillStyle = `rgba(255,60,70,${a})`;
+      ctx.beginPath(); ctx.roundRect((k % COLS) * T + 2, Math.floor(k / COLS) * T + 2, T - 4, T - 4, 6); ctx.fill();
+    }
+  }
+  // bombs
+  for (const b of bombs) {
+    const urgency = 1 - b.timer / FUSE;
+    const pulse = 1 + Math.sin(clock * (7 + urgency * 22)) * (0.04 + urgency * 0.05);
+    const pop = Math.min(1, (clock - b.born) / 0.12);
+    const x = b.x * T + 16, y = b.y * T + 16;
+    ctx.fillStyle = "rgba(4,6,20,.4)"; ellipse(x, y + 12, 9, 3);
+    const col = CHARS[b.owner.id].color;
+    const ring = ctx.createRadialGradient(x, y + 2, 8, x, y + 2, 16);
+    ring.addColorStop(0, col + "00"); ring.addColorStop(0.7, col + (urgency > .7 && Math.sin(clock * 30) > 0 ? "cc" : "66")); ring.addColorStop(1, col + "00");
+    ctx.fillStyle = ring; ellipse(x, y + 2, 16, 16);
+    const s = 30 * pulse * (0.4 + 0.6 * pop);
+    spr(ctx, "bomb", x - s / 2, y - s / 2 - 1, s, s);
+  }
+
+  renderExplosions();
+
+  // players
+  for (const p of [...(players || [])].sort((a, b) => a.y - b.y)) {
+    const x = p.x * T + 16, y = p.y * T + 16;
+    if (!p.alive) {
+      if (p.deathT > 0.8) continue;
+      const k = 1 - p.deathT / 0.8;
+      ctx.save(); ctx.globalAlpha = k; ctx.translate(x, y); ctx.rotate(p.deathT * 9); ctx.scale(k, k);
+      drawBotFrame(ctx, `bot${p.id}_down_0`, 0, 11); ctx.restore();
+      continue;
+    }
+    drawBot(ctx, p, x, y, clock);
+    if (p.human) {
+      ctx.fillStyle = CHARS[p.id].color;
+      ctx.strokeStyle = "#0d0f24"; ctx.lineWidth = 1.5;
+      const ay = y - 26 + Math.sin(clock * 5) * 1.2;
+      if (humans > 1) {
+        ctx.font = "700 9px Fredoka, system-ui"; ctx.textAlign = "center";
+        ctx.strokeText("P" + (p.id + 1), x, ay); ctx.fillText("P" + (p.id + 1), x, ay);
+      } else {
+        ctx.beginPath(); ctx.moveTo(x - 4, ay - 4); ctx.lineTo(x + 4, ay - 4); ctx.lineTo(x, ay + 1); ctx.closePath();
+        ctx.stroke(); ctx.fill();
+      }
+    }
+  }
+
+  // particles
+  for (const pt of particles) {
+    if (pt.kind === "ring") {
+      const k = 1 - pt.t / pt.max;
+      ctx.strokeStyle = pt.c || "#ffe6a0"; ctx.globalAlpha = 1 - k; ctx.lineWidth = 3 * (1 - k) + 0.5;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 6 + k * 26, 0, Math.PI * 2); ctx.stroke();
+    } else if (pt.kind === "spark") {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = "#ffcf6a"; ctx.globalAlpha = Math.min(1, pt.t * 3);
+      ellipse(pt.x, pt.y, 1.6, 1.6);
+      ctx.globalCompositeOperation = "source-over";
+    } else {
+      ctx.save(); ctx.globalAlpha = Math.min(1, pt.t * 2); ctx.fillStyle = pt.c;
+      ctx.translate(pt.x, pt.y); ctx.rotate(pt.r); ctx.fillRect(-2, -2, 4, 4); ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.setTransform(S, 0, 0, S, 0, 0);
+
+  if (state === "countdown" && players) {
+    const n = Math.ceil(stateTimer), frac = stateTimer - Math.floor(stateTimer);
+    ctx.fillStyle = "rgba(10,12,30,.35)"; ctx.fillRect(0, 0, 480, 416);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "700 18px Fredoka, system-ui"; ctx.fillStyle = "#eef0ff";
+    ctx.fillText("ROUND " + roundNo, 240, 150);
+    const label = n > 0 ? String(n) : "GO!";
+    ctx.save(); ctx.translate(240, 205); const sc = 1 + frac * 0.25; ctx.scale(sc, sc);
+    ctx.font = "700 72px Fredoka, system-ui";
+    ctx.fillStyle = "#b8640a"; ctx.fillText(label, 0, 5);
+    ctx.fillStyle = "#ffb21e"; ctx.fillText(label, 0, 0);
+    ctx.restore(); ctx.textBaseline = "alphabetic";
+  }
+  if (paused && state === "play") {
+    ctx.fillStyle = "rgba(10,12,30,.6)"; ctx.fillRect(0, 0, 480, 416);
+    ctx.fillStyle = "#eef0ff"; ctx.textAlign = "center";
+    ctx.font = "700 36px Fredoka, system-ui"; ctx.fillText("Paused", 240, 200);
+    ctx.font = "500 14px Fredoka, system-ui"; ctx.fillText("Press P or Esc to resume", 240, 228);
+  }
+}
+
+// ---------- HUD & overlays ----------
+const hud = document.getElementById("hud");
+const overlay = document.getElementById("overlay");
+let hudCards = [], timerEl;
+function portrait(id, px) {
+  const c = document.createElement("canvas"); c.width = px; c.height = px;
+  const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
+  const B = ATLAS.bot, f = ATLAS.frames[`bot${id}_down_0`], k = px / Math.max(f[2], f[3]);
+  spr(g, `bot${id}_down_0`, (px - f[2] * k) / 2, px - f[3] * k, f[2] * k, f[3] * k);
+  return c;
+}
+function buildHud() {
+  hud.innerHTML = ""; hudCards = [];
+  players.forEach((p, i) => {
+    const card = document.createElement("div"); card.className = "card";
+    card.style.setProperty("--c", CHARS[i].color);
+    const info = document.createElement("div");
+    const nm = document.createElement("div"); nm.className = "name";
+    nm.textContent = CHARS[i].name + (p.human ? (humans > 1 ? " · P" + (i + 1) : " · you") : "");
+    const st = document.createElement("div"); st.className = "stats";
+    info.append(nm, st);
+    const wins = document.createElement("div"); wins.className = "wins";
+    card.append(portrait(i, 96), info, wins);
+    if (i === 2) { timerEl = document.createElement("div"); timerEl.id = "timer"; hud.append(timerEl); }
+    hud.append(card);
+    hudCards.push({ card, stats: st, wins });
+  });
+}
+let hudCache = "";
+function updateHud() {
+  if (!players || !hudCards.length) return;
+  const t = Math.max(0, Math.ceil(roundTime));
+  const sig = players.map(p => [p.alive, p.maxBombs, p.range, p.speed, p.wins].join()).join("|") + t;
+  if (sig === hudCache) return;
+  hudCache = sig;
+  players.forEach((p, i) => {
+    const h = hudCards[i];
+    h.card.classList.toggle("dead", !p.alive);
+    const lvl = Math.round((p.speed - 3.6) / 0.55) + 1;
+    h.stats.innerHTML = `<span><i style="background:${POWER_COLORS.bomb}"></i>${p.maxBombs}</span>` +
+      `<span><i style="background:${POWER_COLORS.fire}"></i>${p.range}</span>` +
+      `<span><i style="background:${POWER_COLORS.speed}"></i>${lvl}</span>`;
+    h.wins.innerHTML = Array.from({ length: WINS_NEEDED }, (_, k) => `<b class="${k < p.wins ? "on" : ""}"></b>`).join("");
+  });
+  timerEl.textContent = roundTime <= 0 ? "Hurry!" : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  timerEl.classList.toggle("hot", roundTime <= 20);
+}
+
+function showOverlay(html, soft = false) {
+  if (!html) { overlay.classList.add("hidden"); return; }
+  overlay.innerHTML = html; overlay.classList.remove("hidden"); overlay.classList.toggle("soft", soft);
+}
+function showMenu() {
+  state = "menu"; players = null; hud.innerHTML = "";
+  showOverlay(`
+    <div class="bots" id="bots"></div>
+    <h1>Fuse Frenzy</h1>
+    <div class="sub">Blast crates, grab power-ups, be the last robot standing.<br>First to ${WINS_NEEDED} round wins takes the match. Get blown up and it's game over.</div>
+    <div class="seg" id="diff" role="radiogroup" aria-label="CPU difficulty">
+      ${Object.keys(DIFFICULTY).map(d => `<button role="radio" data-d="${d}" class="${d === difficulty ? "on" : ""}" aria-checked="${d === difficulty}">${d[0].toUpperCase() + d.slice(1)}</button>`).join("")}
+    </div>
+    <div class="row">
+      <button id="b1">1 player vs 3 CPU</button>
+      <button id="b2" class="alt">2 players vs 2 CPU</button>
+    </div>
+    <div class="sub">
+      Solo: <kbd>WASD</kbd> or <kbd>Arrows</kbd> to move, <kbd>Space</kbd> to drop a bomb<br>
+      2P: P1 <kbd>WASD</kbd> + <kbd>Space</kbd> · P2 <kbd>Arrows</kbd> + <kbd>Enter</kbd> · <kbd>P</kbd> pauses
+    </div>`);
+  const bots = document.getElementById("bots");
+  CHARS.forEach((_, i) => bots.append(portrait(i, 112)));
+  document.getElementById("b1").onclick = () => start(1);
+  document.getElementById("b2").onclick = () => start(2);
+  for (const b of document.querySelectorAll("#diff button")) b.onclick = () => {
+    difficulty = b.dataset.d;
+    try { localStorage.setItem("ff-difficulty", difficulty); } catch (e) {}
+    for (const o of document.querySelectorAll("#diff button")) {
+      o.classList.toggle("on", o === b); o.setAttribute("aria-checked", o === b);
+    }
+  };
+  document.getElementById("b1").focus();
+}
+function start(n) { audio(); newMatch(n); buildHud(); hudCache = ""; }
+function showRoundEnd(w) {
+  const title = w ? `<span style="color:${CHARS[w.id].color}">${CHARS[w.id].name}</span> wins the round!` : "Draw!";
+  showOverlay(`<div class="big">${title}</div>`, true);
+}
+function showMatchEnd(w) {
+  const you = w.human ? (humans > 1 ? `Player ${w.id + 1} wins!` : "You win!") : "CPU wins the match";
+  showOverlay(`
+    <div class="bots" id="bots"></div>
+    <h1 style="color:${CHARS[w.id].color};text-shadow:0 5px 0 rgba(0,0,0,.5)">${CHARS[w.id].name}</h1>
+    <div class="big">${you}</div>
+    <div class="row"><button id="again">Play again</button><button id="menu" class="alt">Menu</button></div>
+    <div class="sub">Press <kbd>Enter</kbd> to play again</div>`);
+  document.getElementById("bots").append(portrait(w.id, 128));
+  document.getElementById("again").onclick = () => start(humans);
+  document.getElementById("menu").onclick = showMenu;
+}
+function showGameOver() {
+  const won = players.filter(p => p.human).reduce((n, p) => n + p.wins, 0);
+  const who = humans > 1 ? "Both players were blown up" : "You were blown up";
+  showOverlay(`
+    <h1 style="color:#ff4f9a;text-shadow:0 5px 0 #8a1846">Game over</h1>
+    <div class="big">${who} in round ${roundNo}</div>
+    <div class="sub">Rounds won: ${won}</div>
+    <div class="row"><button id="again">Play again</button><button id="menu" class="alt">Menu</button></div>
+    <div class="sub">Press <kbd>Enter</kbd> to play again</div>`);
+  document.getElementById("again").onclick = () => start(humans);
+  document.getElementById("menu").onclick = showMenu;
+}
+function togglePause() { if (state === "play") paused = !paused; }
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  clock += dt;
+  if (state === "matchEnd" && (pressed.has("Enter") || pressed.has("NumpadEnter"))) start(humans);
+  if (!paused && players) update(dt);
+  if (!players) { // menu backdrop: an idle arena
+    if (!grid) { buildMap(); bombs = []; flames = []; breaking = []; particles = []; }
+  }
+  render();
+  updateHud();
+  pressed.clear();
+  requestAnimationFrame(frame);
+}
+
+Promise.all([
+  fetch("assets/sheet.json").then(r => r.json()),
+  new Promise((res, rej) => { sheet.onload = res; sheet.onerror = rej; sheet.src = "assets/sheet.webp"; }),
+]).then(([atlas]) => {
+  ATLAS = atlas;
+  showMenu();
+  requestAnimationFrame(frame);
+}).catch(() => showOverlay(`<div class="big">Could not load the sprites</div><div class="sub">Serve this folder over HTTP, for example with <kbd>python -m http.server</kbd>.</div>`));
+}
+</script>
+</body>
+</html>
